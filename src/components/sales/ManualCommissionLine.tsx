@@ -13,6 +13,7 @@ import { dateLocale, intlLocale, useLanguage } from '@/i18n';
 
 function sumText(formula: FormulaToken[] | null | undefined): string | null {
   if (!formula?.length) return null;
+  if (formula.length === 1) return '';
   return formulaToText(draftFromSale(formula, null), intlLocale());
 }
 
@@ -51,9 +52,9 @@ export function ManualCommissionLine({ formula, amount, weekly, payoutDate, chan
             : t('Mensal')}
         </Badge>
       </div>
-      {text ? (
+      {text != null ? (
         <p className="text-sm tabular-nums">
-          <span className="text-muted-foreground">{text} = </span>
+          {text && <span className="text-muted-foreground">{text} = </span>}
           <span className="font-semibold text-foreground">{formatCurrency(value)}</span>
         </p>
       ) : (
@@ -84,6 +85,8 @@ export function ManualCommissionLine({ formula, amount, weekly, payoutDate, chan
                 {changes.map(change => {
                   const before = sumText(change.old_formula);
                   const after = sumText(change.new_formula);
+                  // "150 × 0,15 = 22,50 €", or just "150,00 €" when the value was typed directly.
+                  const show = (sum: string | null, amount: number | null) => (sum ? `${sum} = ${formatCurrency(amount ?? 0)}` : formatCurrency(amount ?? 0));
                   return (
                     <li key={change.id} className="text-xs">
                       <p className="text-muted-foreground">
@@ -92,12 +95,12 @@ export function ManualCommissionLine({ formula, amount, weekly, payoutDate, chan
                         <span className="font-medium text-foreground">{change.changed_by ? nameOf(change.changed_by) : t('Sistema')}</span>
                       </p>
                       {before == null && change.old_amount == null ? (
-                        <p>{t('Lançou')} <span className="tabular-nums">{after ?? '—'}</span> = <span className="font-medium tabular-nums">{formatCurrency(change.new_amount ?? 0)}</span></p>
+                        <p>{t('Lançou')} <span className="font-medium tabular-nums">{show(after, change.new_amount)}</span></p>
                       ) : (
                         <p className="tabular-nums">
-                          <span className="text-muted-foreground line-through decoration-muted-foreground/60">{before ?? t('sem conta')} = {formatCurrency(change.old_amount ?? 0)}</span>
+                          <span className="text-muted-foreground line-through decoration-muted-foreground/60">{before == null ? `${t('sem conta')} = ${formatCurrency(change.old_amount ?? 0)}` : show(before, change.old_amount)}</span>
                           {' → '}
-                          <span>{after ?? t('sem conta')} = </span><span className="font-medium">{formatCurrency(change.new_amount ?? 0)}</span>
+                          <span className="font-medium">{after == null ? `${t('sem conta')} = ${formatCurrency(change.new_amount ?? 0)}` : show(after, change.new_amount)}</span>
                         </p>
                       )}
                       {change.reason && <p className="mt-0.5 text-muted-foreground">{t("Motivo:")} <span className="text-foreground">{change.reason}</span></p>}

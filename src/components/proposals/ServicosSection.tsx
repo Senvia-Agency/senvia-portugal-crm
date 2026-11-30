@@ -46,6 +46,7 @@ import {
   draftToFormula,
   evaluateFormula,
   formulaToText,
+  isAmountOnlyTemplate,
   isDraftEmpty,
   EMPTY_MANUAL_COMMISSION_STATE,
   type DraftToken,
@@ -633,7 +634,7 @@ function CatalogProducts({
               {isManual && (
                 <div className="space-y-2 rounded-md border border-dashed border-primary/30 bg-background/60 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Label className="text-xs font-medium text-foreground">{t("Conta da comissão")}</Label>
+                    <Label className="text-xs font-medium text-foreground">{isAmountOnlyTemplate(catProduct.manual_commission_template) ? t("Comissão do vendedor") : t("Conta da comissão")}</Label>
                     <Badge variant="outline" className="h-5 px-1.5 text-[10px] font-normal">
                       {catProduct.commission_payout === "weekly" ? t("Paga à semana, fecha à sexta") : t("Paga ao mês")}
                     </Badge>
@@ -641,7 +642,7 @@ function CatalogProducts({
                   {lockedManualProducts.includes(productName) ? (
                     <div className="space-y-1">
                       <p className="text-sm tabular-nums">
-                        <span className="text-muted-foreground">{formulaToText(draftFromSale(detail.manual_commission_formula, null), intlLocale())} = </span>
+                        {(detail.manual_commission_formula?.length ?? 0) > 1 && <span className="text-muted-foreground">{formulaToText(draftFromSale(detail.manual_commission_formula, null), intlLocale())} = </span>}
                         <span className="font-semibold text-foreground">{(detail.comissao ?? 0).toLocaleString(intlLocale(), { style: 'currency', currency: 'EUR' })}</span>
                       </p>
                       <p className="text-[11px] text-muted-foreground">{t("Para mudar esta conta, abra a venda e use «Corrigir conta». Assim fica o motivo no histórico.")}</p>

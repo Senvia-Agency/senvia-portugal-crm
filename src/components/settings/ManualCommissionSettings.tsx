@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { CalendarClock, Calculator, ListChecks } from 'lucide-react';
 import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { ManualCommissionEditor } from '@/components/sales/ManualCommissionEditor';
-import { draftFromTemplate, draftToTemplate, type DraftToken } from '@/lib/manual-commission';
+import { AMOUNT_ONLY_TEMPLATE, draftFromTemplate, draftToTemplate, isAmountOnlyTemplate, type DraftToken } from '@/lib/manual-commission';
+
+/** How the seller enters a manual commission on the sale. */
+type InputMode = 'amount' | 'free' | 'model';
 import type { CatalogProduct } from '@/types/proposals';
 import { useLanguage } from '@/i18n';
 
@@ -28,9 +30,10 @@ export function ManualCommissionSettings({ product, onCommit, immediate }: {
   const { t } = useLanguage();
   const manual = !!product.manual_commission;
   const savedTemplate = product.manual_commission_template;
-  const [draft, setDraft] = useState<DraftToken[]>(() => (savedTemplate?.length ? draftFromTemplate(savedTemplate) : DEFAULT_TEMPLATE));
-  const useTemplate = !!savedTemplate?.length;
-  const [templateOn, setTemplateOn] = useState(useTemplate);
+  const amountOnly = isAmountOnlyTemplate(savedTemplate);
+  const [draft, setDraft] = useState<DraftToken[]>(() => (savedTemplate?.length && !amountOnly ? draftFromTemplate(savedTemplate) : DEFAULT_TEMPLATE));
+  const [inputMode, setInputMode] = useState<InputMode>(amountOnly ? 'amount' : savedTemplate?.length ? 'model' : 'free');
+  const templateOn = inputMode === 'model';
   const template = draftToTemplate(draft);
 
   // The model is saved by itself, a moment after the last change, once valid.
@@ -64,7 +67,17 @@ export function ManualCommissionSettings({ product, onCommit, immediate }: {
       <div className="space-y-2">
         <Label className="flex items-center gap-2 text-sm font-semibold"><Calculator className="h-4 w-4 text-primary" />{t('Como se calcula a comissão')}</Label>
         <ToggleGroup type="single" variant="outline" value={manual ? 'manual' : 'rules'}
-          onValueChange={(value) => { if (value) onCommit({ manual_commission: value === 'manual' }); }}
+          onValueChange={(value) => {
+            if (!value) return;
+            // A product turned manual for the first time starts with "Só o valor".
+            if (value === 'manual' && !savedTemplate?.length && !manual) {
+              setInputMode('amount');
+              lastSaved.current = JSON.stringify(AMOUNT_ONLY_TEMPLATE);
+              onCommit({ manual_commission: true, manual_commission_template: AMOUNT_ONLY_TEMPLATE });
+              return;
+            }
+            onCommit({ manual_commission: value === 'manual' });
+          }}
           className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <ToggleGroupItem value="rules" className="h-auto flex-col items-start gap-0.5 whitespace-normal px-3 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary/5">
             <span className="text-sm font-medium">{t('Pelas regras do catálogo')}</span>
@@ -72,29 +85,42 @@ export function ManualCommissionSettings({ product, onCommit, immediate }: {
           </ToggleGroupItem>
           <ToggleGroupItem value="manual" className="h-auto flex-col items-start gap-0.5 whitespace-normal px-3 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary/5">
             <span className="text-sm font-medium">{t('Manual')}</span>
-            <span className="text-xs font-normal text-muted-foreground">{t('O vendedor monta a conta na venda, com números e + − × ÷.')}</span>
+            <span className="text-xs font-normal text-muted-foreground">{t('O vendedor lança a comissão na venda: só o valor, ou com uma conta.')}</span>
           </ToggleGroupItem>
         </ToggleGroup>
       </div>
 
       {manual && (
         <div className="space-y-3 border-t pt-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-0.5">
-              <Label htmlFor={`template-${product.name}`} className="flex items-center gap-2 text-sm font-medium"><ListChecks className="h-4 w-4" />{t('Modelo de conta')}</Label>
-              <p className="text-xs text-muted-foreground">{t('Opcional. Com modelo, o vendedor só preenche as caixas e não muda o resto da conta.')}</p>
-            </div>
-            <Switch id={`template-${product.name}`} checked={templateOn}
-              onCheckedChange={(on) => {
-                setTemplateOn(on);
-                if (!on) {
-                  if (pending.current) window.clearTimeout(pending.current);
-                  pending.current = null;
-                  pendingValue.current = null;
-                  lastSaved.current = 'null';
-                  onCommit({ manual_commission_template: null });
-                }
-              }} />
+          <div className="space-y-2">
+            <Label className="flex items-center gap-2 text-sm font-medium"><ListChecks className="h-4 w-4" />{t('Como o vendedor lança')}</Label>
+            <ToggleGroup type="single" variant="outline" value={inputMode}
+              onValueChange={(value) => {
+                if (!value || value === inputMode) return;
+                const next = value as InputMode;
+                setInputMode(next);
+                if (next === 'model') return; // the model saves itself once valid
+                if (pending.current) window.clearTimeout(pending.current);
+                pending.current = null;
+                pendingValue.current = null;
+                const template = next === 'amount' ? AMOUNT_ONLY_TEMPLATE : null;
+                lastSaved.current = JSON.stringify(template);
+                onCommit({ manual_commission_template: template });
+              }}
+              className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <ToggleGroupItem value="amount" className="h-auto flex-col items-start gap-0.5 whitespace-normal px-3 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary/5">
+                <span className="text-sm font-medium">{t('Só o valor')}</span>
+                <span className="text-xs font-normal text-muted-foreground">{t('O vendedor escreve quanto vai receber, sem conta.')}</span>
+              </ToggleGroupItem>
+              <ToggleGroupItem value="free" className="h-auto flex-col items-start gap-0.5 whitespace-normal px-3 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary/5">
+                <span className="text-sm font-medium">{t('Conta livre')}</span>
+                <span className="text-xs font-normal text-muted-foreground">{t('O vendedor monta a conta com números e + − × ÷.')}</span>
+              </ToggleGroupItem>
+              <ToggleGroupItem value="model" className="h-auto flex-col items-start gap-0.5 whitespace-normal px-3 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary/5">
+                <span className="text-sm font-medium">{t('Modelo de conta')}</span>
+                <span className="text-xs font-normal text-muted-foreground">{t('Conta fixa, por exemplo Valor × 0,15: o vendedor só preenche as caixas.')}</span>
+              </ToggleGroupItem>
+            </ToggleGroup>
           </div>
           {templateOn && (
             <ManualCommissionEditor mode="template" tokens={draft} onChange={setDraft} />

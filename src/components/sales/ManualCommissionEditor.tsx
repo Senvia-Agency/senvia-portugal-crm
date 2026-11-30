@@ -93,6 +93,29 @@ export function ManualCommissionEditor({ tokens, onChange, mode, lockedShape, sh
   const quietErrors: string[] = ['blank', 'empty'];
   const showResultError = !result.ok && !(empty && allowEmpty) && (showErrors || !quietErrors.includes(result.error));
 
+  // "Só o valor": a model with one box. The seller just types what they will receive.
+  const amountOnly = !isTemplate && lockedShape && tokens.length === 1 && tokens[0].t === "num" && !!tokens[0].slot;
+  if (amountOnly && tokens[0].t === "num") {
+    const box = tokens[0];
+    return (
+      <div className="space-y-1.5">
+        <p className="text-xs font-medium text-muted-foreground" aria-hidden="true">{t("Valor da comissão (€)")}</p>
+        <div className="flex items-center gap-2">
+          <NumberBox value={box.v} placeholder="0,00" disabled={disabled} invalid={showErrors && box.v == null && !allowEmpty}
+            ariaLabel={t("Valor da comissão (€)")} onChange={v => onChange([{ ...box, v }])} />
+          <span className="text-sm text-muted-foreground">€</span>
+        </div>
+        <p id={resultId} aria-live="polite" className={cn("text-[11px]", showResultError ? "font-medium text-destructive" : "text-muted-foreground")}>
+          {showResultError && !result.ok
+            ? t(FORMULA_ERROR_MESSAGES[result.error])
+            : empty && allowEmpty
+              ? t("Pode deixar em branco e lançar depois. Até lá, a comissão fica a 0 €.")
+              : t("O que o vendedor vai receber por esta venda.")}
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-2" role="group" aria-label={isTemplate ? t('Modelo da conta') : t('Conta da comissão')} aria-describedby={resultId}>

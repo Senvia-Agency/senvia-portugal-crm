@@ -14,6 +14,7 @@ import {
   draftFromSale,
   draftToFormula,
   evaluateFormula,
+  isAmountOnlyTemplate,
   manualCommissionErrorMessage,
   type DraftToken,
   type FormulaToken,
@@ -84,7 +85,9 @@ export function ManualCommissionCorrectDialog({ open, onOpenChange, saleId, prod
     <Dialog open={open} onOpenChange={(o) => { if (!saving) onOpenChange(o); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{formula?.length ? t('Corrigir a conta da comissão') : t('Lançar a conta da comissão')}</DialogTitle>
+          <DialogTitle>{isAmountOnlyTemplate(template)
+            ? (formula?.length ? t('Corrigir o valor da comissão') : t('Lançar o valor da comissão'))
+            : (formula?.length ? t('Corrigir a conta da comissão') : t('Lançar a conta da comissão'))}</DialogTitle>
           <DialogDescription>
             {product} · {t('Hoje: {{value}}', { value: formatCurrency(currentAmount) })}
           </DialogDescription>

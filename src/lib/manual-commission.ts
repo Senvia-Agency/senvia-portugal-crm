@@ -210,3 +210,14 @@ export const EMPTY_MANUAL_COMMISSION_STATE: ManualCommissionState = { invalid: [
 export function manualCommissionBlock(state: ManualCommissionState, products: readonly string[]): ManualCommissionState {
   return { invalid: state.invalid.filter((name) => products.includes(name)), payoutMixed: state.payoutMixed };
 }
+
+/**
+ * "Só o valor": the seller types the commission itself, no sum. Stored as a
+ * model with a single box, so the database keeps enforcing it (the seller
+ * cannot turn it into a sum) and nothing changes on the server.
+ */
+export const AMOUNT_ONLY_TEMPLATE: FormulaToken[] = [{ t: 'slot', label: 'Comissão' }];
+
+export function isAmountOnlyTemplate(template: readonly FormulaToken[] | null | undefined): boolean {
+  return template?.length === 1 && template[0].t === 'slot';
+}
