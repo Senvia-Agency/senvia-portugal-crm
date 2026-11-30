@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AMOUNT_ONLY_TEMPLATE, draftFromTemplate, draftToFormula, evaluateFormula, isAmountOnlyTemplate } from './manual-commission';
+import { AMOUNT_ONLY_TEMPLATE, draftFromSale, draftFromTemplate, draftToFormula, evaluateFormula, isAmountOnlyTemplate } from './manual-commission';
 
 describe('"Só o valor" (amount only)', () => {
   test('is a model with one box', () => {
@@ -17,5 +17,18 @@ describe('"Só o valor" (amount only)', () => {
   });
   test('left blank, nothing is saved yet', () => {
     assert.equal(draftToFormula(draftFromTemplate(AMOUNT_ONLY_TEMPLATE)), null);
+  });
+});
+
+describe('an old sale after the product switched to "Só o valor"', () => {
+  test('the box comes with the commission the old sum gave, not its first number', () => {
+    const old = [{ t: 'num' as const, v: 200, label: 'Valor' }, { t: 'op' as const, v: '*' as const }, { t: 'num' as const, v: 0.15 }];
+    const draft = draftFromSale(old, AMOUNT_ONLY_TEMPLATE);
+    assert.equal(draft.length, 1);
+    assert.deepEqual(evaluateFormula(draft), { ok: true, amount: 30 });
+  });
+  test('a sale already typed as one value stays as it is', () => {
+    const draft = draftFromSale([{ t: 'num', v: 150, label: 'Comissão' }], AMOUNT_ONLY_TEMPLATE);
+    assert.deepEqual(evaluateFormula(draft), { ok: true, amount: 150 });
   });
 });

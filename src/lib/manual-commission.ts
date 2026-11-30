@@ -150,6 +150,12 @@ export function draftFromSale(formula: readonly FormulaToken[] | null | undefine
   // keeping the numbers already typed in the boxes where they still fit.
   if (!formula?.length) return draftFromTemplate(template);
   if (!followsTemplate(formula, template)) {
+    // Switched to "Só o valor": the one box takes the commission the old sum gave
+    // (200 × 0,15 → 30), never one of its numbers.
+    if (template?.length === 1 && template[0].t === "slot") {
+      const old = evaluateFormula(formula.map((t) => (t.t === "slot" ? { t: "num" as const, v: null } : t)));
+      return [{ t: "num", v: old.ok ? old.amount : null, label: template[0].label, slot: true }];
+    }
     const filled = formula.filter((t): t is Extract<FormulaToken, { t: 'num' }> => t.t === 'num');
     let i = 0;
     return draftFromTemplate(template).map(token => token.t === 'num' && token.slot ? { ...token, v: filled[i++]?.v ?? null } : token);
