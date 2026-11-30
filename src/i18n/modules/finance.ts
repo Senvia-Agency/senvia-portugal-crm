@@ -759,6 +759,8 @@ export const ptBR: Record<string, string> = {
   "Cobrada pelo Stripe: o pagamento entra sozinho.": "Cobrada pelo Stripe: o pagamento entra sozinho.",
   "Marcar mensalidade como paga": "Marcar mensalidade como paga",
   "Fica paga já, mesmo antes da data. A próxima mensalidade passa para o mês seguinte.": "Fica paga já, mesmo antes da data. A próxima mensalidade passa para o mês seguinte.",
+  "Filtrar por produto": "Filtrar por produto",
+  "Pesquisar produto…": "Pesquisar produto…",
 };
 
 export const en: Record<string, string> = {
@@ -1521,4 +1523,6 @@ export const en: Record<string, string> = {
   "Cobrada pelo Stripe: o pagamento entra sozinho.": "Charged by Stripe: the payment comes in by itself.",
   "Marcar mensalidade como paga": "Mark instalment as paid",
   "Fica paga já, mesmo antes da data. A próxima mensalidade passa para o mês seguinte.": "It is paid now, even before its date. The next instalment moves to the following month.",
+  "Filtrar por produto": "Filter by product",
+  "Pesquisar produto…": "Search product…",
 };

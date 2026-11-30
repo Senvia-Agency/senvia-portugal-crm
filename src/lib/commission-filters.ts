@@ -26,6 +26,12 @@ export interface CommissionFilters {
   excludedStatuses: string[];
   /** Product types switched OFF, plus NO_TYPE for untyped products. Empty = all. */
   excludedTypes?: string[];
+  /**
+   * Products picked (by name, as sold on the line). Opt-IN, unlike the switches
+   * above: a catalog has dozens of products, so you pick the few you want.
+   * Empty = all.
+   */
+  products?: string[];
 }
 
 export const DEFAULT_COMMISSION_FILTERS: CommissionFilters = {
@@ -40,6 +46,7 @@ export function hasCommissionFilters(f: CommissionFilters | undefined): boolean 
     || f.userId !== null
     || (f.excludedStatuses ?? []).length > 0
     || (f.excludedTypes ?? []).length > 0
+    || (f.products ?? []).length > 0
   );
 }
 
@@ -48,7 +55,15 @@ export interface CommissionFilterableSale {
   seller_id?: string | null;
   created_by?: string | null;
   servicos_details?: unknown;
+  servicos_produtos?: readonly (string | null)[] | null;
   telecom_status?: string | null;
+}
+
+/** The product names sold on a sale: its lines, or the product list of an older sale. */
+export function saleProductNames(sale: CommissionFilterableSale): string[] {
+  const fromLines = Object.keys((sale.servicos_details ?? {}) as ServicosDetails);
+  const fromList = (sale.servicos_produtos ?? []).filter((name): name is string => !!name);
+  return [...new Set([...fromLines, ...fromList])];
 }
 
 /** The operators frozen on a sale's lines — read off the lines, never the catalog. */
@@ -75,6 +90,12 @@ export function saleMatchesCommissionFilters(
   if (excludedTypes.length > 0 && typeIdsOf) {
     const off = new Set(excludedTypes);
     if (!typeIdsOf(sale).some((t) => !off.has(t))) return false;
+  }
+  // Products: the sale stays when ANY of its products was picked.
+  const products = f.products ?? [];
+  if (products.length > 0) {
+    const picked = new Set(products);
+    if (!saleProductNames(sale).some((name) => picked.has(name))) return false;
   }
   if (f.userId && (sale.seller_id || sale.created_by) !== f.userId) return false;
   // A sale with no telecom state yet is not in any bucket, so no switch
