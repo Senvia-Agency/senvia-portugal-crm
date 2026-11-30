@@ -56,6 +56,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { useModules } from "@/hooks/useModules";
 import { type TelecomTechnology } from "@/types/proposals";
 import { useOperators } from "@/hooks/useOperators";
+import { ProductFilter } from "@/components/finance/ProductFilter";
 import type { ServicosDetails } from "@/types/proposals";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -557,6 +558,7 @@ export default function Sales() {
                     picked={shownFromExcluded(commissionFilters.excludedTypes, typeKeys)}
                     onToggle={(value) => setCommissionFilters({ ...commissionFilters, excludedTypes: excludedFromShown(toggled(shownFromExcluded(commissionFilters.excludedTypes, typeKeys), value), typeKeys) })}
                     onClear={() => setCommissionFilters({ ...commissionFilters, excludedTypes: [] })} clearLabel={t("Todos os tipos")} />
+                  <ProductFilter pill value={commissionFilters} onChange={setCommissionFilters} />
                 </>
               ) : (
                 <>
