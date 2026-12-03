@@ -79,11 +79,13 @@ Quando **todas** as linhas da venda são serviços `weekly`:
   - Transição: o que não estava pago em 03/12 nunca fica antes de **terça 08/12/2026**. O que já estava pago antes de 03/12 mantém a data antiga.
 - `commission_month_override` continua a mandar, se alguém o definir.
 
-### 5.1 Chargeback manual: dia de desconto
+### 5.1 Chargebacks: dia de desconto
 
-`bds_manual_chargebacks.deduction_date` (date, opcional): dia em que o chargeback é descontado ao comercial. Quando preenchido, o banco põe `application_month` no mês desse dia, então as listas por mês continuam a funcionar. A tela grava `deduction_date` no insert/update normal da tabela (mesmas permissões de hoje).
-
-As vendas sem serviço semanal continuam exatamente como hoje.
+`discount_date` (date, opcional) em `bds_manual_chargebacks` e em `sale_chargebacks`: dia em que o chargeback é descontado ao comercial.
+- Quando preenchido, o banco põe `application_month` no dia 1 desse mês (gatilho `set_chargeback_discount_month`). As listas e os totais por mês continuam a funcionar, e o CHECK do dia 1 é respeitado.
+- A tela grava `discount_date` no insert e no update normais das duas tabelas, com as mesmas permissões de hoje.
+- Estorno manual com data: grava `status = 'reconciled'` com `discount_date`. O `application_month` pode ir junto ou vazio, porque o banco o calcula. Sem data, fica como hoje, `pending`, sem mês.
+- "Confirmar desconto" com um dia: update com `status = 'reconciled'` e `discount_date`.
 
 ## 6. Histórico de quem mudou a conta
 

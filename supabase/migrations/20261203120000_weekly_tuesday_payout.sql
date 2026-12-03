@@ -3,12 +3,13 @@
 --   depois desse fecho (ex.: sexta à tarde ou sábado) cai na terça da semana a seguir.
 --   O que ainda não estava pago passa, no mínimo, para 08/12/2026 (primeira terça da regra).
 -- Também: sales.installed_at (momento em que a venda passa a instalada/ativa) e
--- bds_manual_chargebacks.deduction_date (dia em que o chargeback manual é descontado).
+-- discount_date em bds_manual_chargebacks e sale_chargebacks (dia em que o chargeback é descontado).
 -- Só acrescenta colunas e substitui uma função (cópia da produção de 03/12 com o ramo semanal novo).
 --
 -- Reverter: repor set_sale_commission_payment_month a partir do backup de 03/12 e recriar
 -- trg_sale_commission_payment_month com a lista de colunas antiga (sem installed_at);
--- DROP TRIGGER sales_installed_at_trg e bds_manual_chargeback_deduction_month_trg; as
+-- DROP TRIGGER sales_installed_at_trg, bds_manual_chargeback_discount_month_trg e
+-- sale_chargeback_discount_month_trg; as
 -- colunas novas podem ficar (não são lidas por mais nada).
 
 -- 1. Momento da instalação ----------------------------------------------------------
@@ -159,27 +160,36 @@ UPDATE public.sales s
    AND jsonb_typeof(s.servicos_details) = 'object'
    AND EXISTS (SELECT 1 FROM jsonb_each(s.servicos_details) l WHERE l.value->>'commission_payout' = 'weekly');
 
--- 3. Dia de desconto do chargeback manual ------------------------------------------------
+-- 3. Dia de desconto dos chargebacks (manual e de venda) -------------------------------
 
-ALTER TABLE public.bds_manual_chargebacks ADD COLUMN IF NOT EXISTS deduction_date date;
-COMMENT ON COLUMN public.bds_manual_chargebacks.deduction_date IS
-  'Dia em que o chargeback manual é descontado ao comercial. Define também application_month.';
+ALTER TABLE public.bds_manual_chargebacks ADD COLUMN IF NOT EXISTS discount_date date;
+ALTER TABLE public.sale_chargebacks ADD COLUMN IF NOT EXISTS discount_date date;
+COMMENT ON COLUMN public.bds_manual_chargebacks.discount_date IS
+  'Dia em que o chargeback é descontado ao comercial. Define também application_month.';
+COMMENT ON COLUMN public.sale_chargebacks.discount_date IS
+  'Dia em que o chargeback é descontado ao comercial. Define também application_month.';
 
-CREATE OR REPLACE FUNCTION public.set_bds_manual_chargeback_deduction_month()
+CREATE OR REPLACE FUNCTION public.set_chargeback_discount_month()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path TO 'public'
 AS $function$
 BEGIN
-  -- Com dia de desconto, o mês de aplicação é o desse dia (as listas por mês continuam a funcionar).
-  IF NEW.deduction_date IS NOT NULL THEN
-    NEW.application_month := date_trunc('month', NEW.deduction_date)::date;
+  -- Com dia de desconto, o mês de aplicação é o desse dia (dia 1, como exige o CHECK),
+  -- para as listas e totais por mês continuarem a funcionar.
+  IF NEW.discount_date IS NOT NULL THEN
+    NEW.application_month := date_trunc('month', NEW.discount_date)::date;
   END IF;
   RETURN NEW;
 END;
 $function$;
 
-DROP TRIGGER IF EXISTS bds_manual_chargeback_deduction_month_trg ON public.bds_manual_chargebacks;
-CREATE TRIGGER bds_manual_chargeback_deduction_month_trg
-  BEFORE INSERT OR UPDATE OF deduction_date, application_month ON public.bds_manual_chargebacks
-  FOR EACH ROW EXECUTE FUNCTION public.set_bds_manual_chargeback_deduction_month();
+DROP TRIGGER IF EXISTS bds_manual_chargeback_discount_month_trg ON public.bds_manual_chargebacks;
+CREATE TRIGGER bds_manual_chargeback_discount_month_trg
+  BEFORE INSERT OR UPDATE OF discount_date, application_month ON public.bds_manual_chargebacks
+  FOR EACH ROW EXECUTE FUNCTION public.set_chargeback_discount_month();
+
+DROP TRIGGER IF EXISTS sale_chargeback_discount_month_trg ON public.sale_chargebacks;
+CREATE TRIGGER sale_chargeback_discount_month_trg
+  BEFORE INSERT OR UPDATE OF discount_date, application_month ON public.sale_chargebacks
+  FOR EACH ROW EXECUTE FUNCTION public.set_chargeback_discount_month();
