@@ -278,6 +278,9 @@ export function SaleDetailsModal({ sale, open, onOpenChange, onEdit }: SaleDetai
   const { data: manualChanges = [], isLoading: manualChangesLoading } = useManualCommissionChanges(sale?.id, hasManualLines);
   const { catalog: servicosCatalog } = useServicosProducts();
   const [correctingProduct, setCorrectingProduct] = useState<string | null>(null);
+  // A correction belongs to one open sale. Left set, it reopened on the next sale
+  // and took its focus, which closed that sale as soon as it opened.
+  useEffect(() => { setCorrectingProduct(null); }, [open, sale?.id]);
   // Resolved straight from profiles — not from the active team roster, which
   // would blank out whoever made this sale if they were later deactivated.
   const { data: beneficiaryNames } = useProfileNames([
@@ -1380,189 +1383,194 @@ export function SaleDetailsModal({ sale, open, onOpenChange, onEdit }: SaleDetai
             </div>
           </div>
 
+          {/* Inside the sale dialog on purpose: it is non-modal and closes when focus
+              leaves its React tree. Rendered beside it, opening this took the focus,
+              closed the sale and the correction with it. */}
+          {correctingProduct && (
+            <ManualCommissionCorrectDialog
+              open
+              onOpenChange={(o) => { if (!o) setCorrectingProduct(null); }}
+              saleId={sale.id}
+              product={correctingProduct}
+              formula={sale.servicos_details?.[correctingProduct]?.manual_commission_formula}
+              template={servicosCatalog?.find((c) => c.name === correctingProduct)?.manual_commission_template}
+              currentAmount={Number(sale.servicos_details?.[correctingProduct]?.comissao ?? 0)}
+            />
+          )}
+          {/* The dialogs below open from this sale. They live inside its content so the
+              sale (non-modal, closes when focus leaves its React tree) stays open. */}
+
+          {/* Delivered Confirmation Dialog */}
+          <AlertDialog open={showDeliveredConfirm} onOpenChange={setShowDeliveredConfirm}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{pendingTelecomStatus === 'instalado' ? t("Marcar como Instalada") : t("Concluir Venda")}</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t("Ao concluir esta venda, deixa de poder ser editada (exceto por administradores).")}
+                  {isTelecom && <>{" "}{installDay ? t("A comissão conta no mês seguinte à instalação.") : t("Sem data de instalação, a comissão fica sem mês definido.")}</>}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t("Cancelar")}</AlertDialogCancel>
+                <AlertDialogAction onClick={confirmDelivered}>
+                  {t("Confirmar")}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+
+          {/* Fulfilled / In Progress Confirmation Dialog */}
+          <AlertDialog open={showFulfilledConfirm} onOpenChange={setShowFulfilledConfirm}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  {pendingStatus === 'in_progress'
+                    ? t("Marcar como Em Progresso")
+                    : (pendingTelecomStatus === 'ativo' ? t("Marcar como Ativa") : t("Marcar como Entregue"))}
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  {isTelecom ? (installDay ? t("A comissão conta no mês seguinte à instalação.") : t("Sem data de instalação, a comissão fica sem mês definido.")) : t("Confirma a alteração do estado da venda.")}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t("Cancelar")}</AlertDialogCancel>
+                <AlertDialogAction onClick={confirmFulfilled}>
+                  {t("Confirmar")}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+
+          {/* Invoice Draft Modal */}
+          {draftMode && (
+            <InvoiceDraftModal
+              open={!!draftMode && sale.status !== 'cancelled'}
+              onOpenChange={(open) => { if (!open) setDraftMode(null); }}
+              mode={draftMode}
+              onConfirm={(obs) => {
+                if (sale.status === 'cancelled') return;
+                if (draftMode === 'invoice_receipt') {
+                  issueInvoiceReceipt.mutate({ saleId: sale.id, organizationId: organization?.id || '', observations: obs }, {
+                    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["invoices", organization?.id, "sale", sale.id] }),
+                  });
+                } else {
+                  issueInvoice.mutate({ saleId: sale.id, organizationId: organization?.id || '', observations: obs });
+                }
+              }}
+              isLoading={issueInvoice.isPending || issueInvoiceReceipt.isPending}
+              clientName={billingName || sale.lead?.name || ''}
+              clientNif={billingNif || ''}
+              amount={sale.total_value}
+              paymentDate={sale.sale_date}
+              saleTotal={paymentObligation}
+              saleItems={saleItems.map((item: any) => ({
+                name: item.name,
+                quantity: Number(item.quantity),
+                unit_price: Number(item.unit_price),
+                tax_value: item.product?.tax_value ?? null,
+              }))}
+              payments={salePayments}
+              taxConfig={{
+                tax_value: orgTaxValue,
+                tax_exemption_reason: (organization?.tax_config as { tax_exemption_reason?: string } | null)?.tax_exemption_reason,
+              }}
+            />
+          )}
+
+          {/* Post-emission modals */}
+          {sale.invoicexpress_id && organization && (
+            <>
+              <SendInvoiceEmailModal
+                open={invoiceEmailModal}
+                onOpenChange={setInvoiceEmailModal}
+                invoiceId={saleFiscalDocument?.id}
+                documentId={sale.invoicexpress_id}
+                documentType={saleDocumentType}
+                organizationId={organization.id}
+                clientEmail={sale.client?.email || sale.lead?.email}
+              />
+              <InvoiceDetailsModal
+                open={invoiceDetailsModal}
+                onOpenChange={setInvoiceDetailsModal}
+                documentId={sale.invoicexpress_id}
+                invoiceId={saleFiscalDocument?.id}
+                provider={saleFiscalDocument?.provider}
+                documentType={(sale.invoicexpress_type === 'FR' ? 'invoice_receipt' : 'invoice') as any}
+                organizationId={organization.id}
+                saleId={sale.id}
+                initialDetails={{
+                  sequence_number: saleFiscalDocument?.reference || sale.invoice_reference || '',
+                  status: 'final',
+                  date: sale.sale_date || '',
+                  sum: saleItems.reduce((sum, item) => sum + Number(item.unit_price || 0) * Number(item.quantity || 0), 0),
+                  discount: Number(sale.discount || 0),
+                  before_taxes: Number(sale.subtotal || sale.total_value || 0),
+                  taxes: Math.max(0, Number(sale.gross_value ?? sale.total_value ?? 0) - Number(sale.subtotal || 0)),
+                  total: Number(sale.gross_value ?? sale.total_value ?? 0),
+                  client: sale.client ? {
+                    id: 0,
+                    name: billingName || sale.client.name,
+                    fiscal_id: billingNif || sale.client.nif || '',
+                    country: (billingCompany
+                      ? (sale.client.company_country || sale.client.country)
+                      : sale.client.country) || 'PT',
+                    address: (billingCompany
+                      ? (sale.client.company_address_same_as_client ? sale.client.address_line1 : sale.client.company_address_line1)
+                      : sale.client.address_line1) || null,
+                    postal_code: (billingCompany
+                      ? (sale.client.company_address_same_as_client ? sale.client.postal_code : sale.client.company_postal_code)
+                      : sale.client.postal_code) || null,
+                    city: (billingCompany
+                      ? (sale.client.company_address_same_as_client ? sale.client.city : sale.client.company_city)
+                      : sale.client.city) || null,
+                    email: sale.client.email || null,
+                    phone: sale.client.phone || null,
+                  } : sale.lead ? {
+                    id: 0,
+                    name: sale.lead.name,
+                    fiscal_id: '',
+                    country: 'PT',
+                    address: null,
+                    postal_code: null,
+                    city: null,
+                    email: sale.lead.email || null,
+                    phone: sale.lead.phone || null,
+                  } : null,
+                  items: saleItems.map((item): InvoiceDetailsData['items'][number] => {
+                    const quantity = Number(item.quantity || 0);
+                    const unitPrice = Number(item.unit_price || 0);
+                    const subtotal = unitPrice * quantity;
+                    const total = Number(item.total || subtotal);
+                    const taxRate = Number(item.tax_value ?? item.product?.tax_value ?? 0);
+                    return {
+                      name: item.name,
+                      description: item.name,
+                      unit_price: String(unitPrice),
+                      quantity: String(quantity),
+                      tax: { id: 0, name: taxRate === 0 ? 'IVA isento' : 'IVA', value: taxRate },
+                      discount: Number(item.discount_percent || 0),
+                      subtotal,
+                      tax_amount: Math.max(0, total - subtotal),
+                      total,
+                    };
+                  }),
+                  tax_summary: [],
+                }}
+              />
+              {supportsCreditNoteActions && <CreateCreditNoteModal
+                open={invoiceCreditNoteModal}
+                onOpenChange={setInvoiceCreditNoteModal}
+                organizationId={organization.id}
+                saleId={sale.id}
+                documentId={sale.invoicexpress_id}
+                invoiceId={saleFiscalDocument?.id}
+                documentType={(sale.invoicexpress_type === 'FR' ? 'invoice_receipt' : 'invoice') as any}
+                documentReference={sale.invoice_reference || `${sale.invoicexpress_type || 'FT'} #${sale.invoicexpress_id}`}
+              />}
+            </>
+          )}
         </DialogContent>
       </Dialog>
-
-      {/* Delivered Confirmation Dialog */}
-      <AlertDialog open={showDeliveredConfirm} onOpenChange={setShowDeliveredConfirm}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{pendingTelecomStatus === 'instalado' ? t("Marcar como Instalada") : t("Concluir Venda")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("Ao concluir esta venda, deixa de poder ser editada (exceto por administradores).")}
-              {isTelecom && <>{" "}{installDay ? t("A comissão conta no mês seguinte à instalação.") : t("Sem data de instalação, a comissão fica sem mês definido.")}</>}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("Cancelar")}</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmDelivered}>
-              {t("Confirmar")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Fulfilled / In Progress Confirmation Dialog */}
-      <AlertDialog open={showFulfilledConfirm} onOpenChange={setShowFulfilledConfirm}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {pendingStatus === 'in_progress'
-                ? t("Marcar como Em Progresso")
-                : (pendingTelecomStatus === 'ativo' ? t("Marcar como Ativa") : t("Marcar como Entregue"))}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {isTelecom ? (installDay ? t("A comissão conta no mês seguinte à instalação.") : t("Sem data de instalação, a comissão fica sem mês definido.")) : t("Confirma a alteração do estado da venda.")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("Cancelar")}</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmFulfilled}>
-              {t("Confirmar")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Invoice Draft Modal */}
-      {draftMode && (
-        <InvoiceDraftModal
-          open={!!draftMode && sale.status !== 'cancelled'}
-          onOpenChange={(open) => { if (!open) setDraftMode(null); }}
-          mode={draftMode}
-          onConfirm={(obs) => {
-            if (sale.status === 'cancelled') return;
-            if (draftMode === 'invoice_receipt') {
-              issueInvoiceReceipt.mutate({ saleId: sale.id, organizationId: organization?.id || '', observations: obs }, {
-                onSuccess: () => queryClient.invalidateQueries({ queryKey: ["invoices", organization?.id, "sale", sale.id] }),
-              });
-            } else {
-              issueInvoice.mutate({ saleId: sale.id, organizationId: organization?.id || '', observations: obs });
-            }
-          }}
-          isLoading={issueInvoice.isPending || issueInvoiceReceipt.isPending}
-          clientName={billingName || sale.lead?.name || ''}
-          clientNif={billingNif || ''}
-          amount={sale.total_value}
-          paymentDate={sale.sale_date}
-          saleTotal={paymentObligation}
-          saleItems={saleItems.map((item: any) => ({
-            name: item.name,
-            quantity: Number(item.quantity),
-            unit_price: Number(item.unit_price),
-            tax_value: item.product?.tax_value ?? null,
-          }))}
-          payments={salePayments}
-          taxConfig={{
-            tax_value: orgTaxValue,
-            tax_exemption_reason: (organization?.tax_config as { tax_exemption_reason?: string } | null)?.tax_exemption_reason,
-          }}
-        />
-      )}
-
-      {/* Post-emission modals */}
-      {sale.invoicexpress_id && organization && (
-        <>
-          <SendInvoiceEmailModal
-            open={invoiceEmailModal}
-            onOpenChange={setInvoiceEmailModal}
-            invoiceId={saleFiscalDocument?.id}
-            documentId={sale.invoicexpress_id}
-            documentType={saleDocumentType}
-            organizationId={organization.id}
-            clientEmail={sale.client?.email || sale.lead?.email}
-          />
-          <InvoiceDetailsModal
-            open={invoiceDetailsModal}
-            onOpenChange={setInvoiceDetailsModal}
-            documentId={sale.invoicexpress_id}
-            invoiceId={saleFiscalDocument?.id}
-            provider={saleFiscalDocument?.provider}
-            documentType={(sale.invoicexpress_type === 'FR' ? 'invoice_receipt' : 'invoice') as any}
-            organizationId={organization.id}
-            saleId={sale.id}
-            initialDetails={{
-              sequence_number: saleFiscalDocument?.reference || sale.invoice_reference || '',
-              status: 'final',
-              date: sale.sale_date || '',
-              sum: saleItems.reduce((sum, item) => sum + Number(item.unit_price || 0) * Number(item.quantity || 0), 0),
-              discount: Number(sale.discount || 0),
-              before_taxes: Number(sale.subtotal || sale.total_value || 0),
-              taxes: Math.max(0, Number(sale.gross_value ?? sale.total_value ?? 0) - Number(sale.subtotal || 0)),
-              total: Number(sale.gross_value ?? sale.total_value ?? 0),
-              client: sale.client ? {
-                id: 0,
-                name: billingName || sale.client.name,
-                fiscal_id: billingNif || sale.client.nif || '',
-                country: (billingCompany
-                  ? (sale.client.company_country || sale.client.country)
-                  : sale.client.country) || 'PT',
-                address: (billingCompany
-                  ? (sale.client.company_address_same_as_client ? sale.client.address_line1 : sale.client.company_address_line1)
-                  : sale.client.address_line1) || null,
-                postal_code: (billingCompany
-                  ? (sale.client.company_address_same_as_client ? sale.client.postal_code : sale.client.company_postal_code)
-                  : sale.client.postal_code) || null,
-                city: (billingCompany
-                  ? (sale.client.company_address_same_as_client ? sale.client.city : sale.client.company_city)
-                  : sale.client.city) || null,
-                email: sale.client.email || null,
-                phone: sale.client.phone || null,
-              } : sale.lead ? {
-                id: 0,
-                name: sale.lead.name,
-                fiscal_id: '',
-                country: 'PT',
-                address: null,
-                postal_code: null,
-                city: null,
-                email: sale.lead.email || null,
-                phone: sale.lead.phone || null,
-              } : null,
-              items: saleItems.map((item): InvoiceDetailsData['items'][number] => {
-                const quantity = Number(item.quantity || 0);
-                const unitPrice = Number(item.unit_price || 0);
-                const subtotal = unitPrice * quantity;
-                const total = Number(item.total || subtotal);
-                const taxRate = Number(item.tax_value ?? item.product?.tax_value ?? 0);
-                return {
-                  name: item.name,
-                  description: item.name,
-                  unit_price: String(unitPrice),
-                  quantity: String(quantity),
-                  tax: { id: 0, name: taxRate === 0 ? 'IVA isento' : 'IVA', value: taxRate },
-                  discount: Number(item.discount_percent || 0),
-                  subtotal,
-                  tax_amount: Math.max(0, total - subtotal),
-                  total,
-                };
-              }),
-              tax_summary: [],
-            }}
-          />
-          {supportsCreditNoteActions && <CreateCreditNoteModal
-            open={invoiceCreditNoteModal}
-            onOpenChange={setInvoiceCreditNoteModal}
-            organizationId={organization.id}
-            saleId={sale.id}
-            documentId={sale.invoicexpress_id}
-            invoiceId={saleFiscalDocument?.id}
-            documentType={(sale.invoicexpress_type === 'FR' ? 'invoice_receipt' : 'invoice') as any}
-            documentReference={sale.invoice_reference || `${sale.invoicexpress_type || 'FT'} #${sale.invoicexpress_id}`}
-          />}
-        </>
-      )}
-      {sale && correctingProduct && (
-        <ManualCommissionCorrectDialog
-          open={!!correctingProduct}
-          onOpenChange={(o) => { if (!o) setCorrectingProduct(null); }}
-          saleId={sale.id}
-          product={correctingProduct}
-          formula={sale.servicos_details?.[correctingProduct]?.manual_commission_formula}
-          template={servicosCatalog?.find((c) => c.name === correctingProduct)?.manual_commission_template}
-          currentAmount={Number(sale.servicos_details?.[correctingProduct]?.comissao ?? 0)}
-        />
-      )}
     </>
   );
 }
