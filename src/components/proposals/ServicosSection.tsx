@@ -642,7 +642,7 @@ function CatalogProducts({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Label className="text-xs font-medium text-foreground">{isAmountOnlyTemplate(catProduct.manual_commission_template) ? t("Comissão do vendedor") : t("Conta da comissão")}</Label>
                     <Badge variant="outline" className="h-5 px-1.5 text-[10px] font-normal">
-                      {catProduct.commission_payout === "weekly" ? t("Paga à semana, fecha à sexta") : t("Paga ao mês")}
+                      {catProduct.commission_payout === "weekly" ? t("Paga à semana, à terça") : t("Paga ao mês")}
                     </Badge>
                   </div>
                   {lockedManualProducts.includes(productName) ? (

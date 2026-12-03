@@ -137,10 +137,10 @@ export function ManualCommissionSettings({ product, onCommit, immediate }: {
           onValueChange={(value) => { if (value) onCommit({ commission_payout: value as 'monthly' | 'weekly' }); }}
           className="grid grid-cols-2 gap-2 sm:max-w-md">
           <ToggleGroupItem value="monthly" className="data-[state=on]:border-primary data-[state=on]:bg-primary/5">{t('Mensal')}</ToggleGroupItem>
-          <ToggleGroupItem value="weekly" className="data-[state=on]:border-primary data-[state=on]:bg-primary/5">{t('Semanal, fecha à sexta')}</ToggleGroupItem>
+          <ToggleGroupItem value="weekly" className="data-[state=on]:border-primary data-[state=on]:bg-primary/5">{t('Semanal, paga à terça')}</ToggleGroupItem>
         </ToggleGroup>
         {product.commission_payout === 'weekly' && (
-          <p className="text-xs text-muted-foreground">{t('Paga na sexta-feira que fecha a semana da venda. Este serviço tem de ser vendido numa venda à parte dos serviços mensais.')}</p>
+          <p className="text-xs text-muted-foreground">{t('Instalada ou ativa até sexta às 13h, paga na terça seguinte. Depois disso, na terça da semana a seguir. Este serviço tem de ser vendido numa venda à parte dos serviços mensais.')}</p>
         )}
       </div>
     </section>

@@ -1,6 +1,5 @@
 import type { TelecomStatus } from '@/types/sales';
 import { addMonths, endOfDay, format, parseISO, startOfDay, startOfMonth } from 'date-fns';
-import { weeklyPayoutDate } from './manual-commission';
 import type { DateRange } from 'react-day-picker';
 
 export const TELECOM_EARNED_STATUSES: TelecomStatus[] = ['ativo', 'instalado'];
@@ -39,13 +38,13 @@ export function isWeeklyCommissionSale(sale: Pick<CommissionTiming, 'servicos_de
 
 export function telecomCommissionDate(sale: CommissionTiming): string | null {
   if (isWeeklyCommissionSale(sale)) {
-    // The database stores the payout day: the Friday, or the first day of a
-    // month chosen by hand (set_sale_commission_payment_month). Use it as is.
+    // The database stores the payout day: the Tuesday after the Friday 13:00
+    // closing, or the first day of a month chosen by hand
+    // (set_sale_commission_payment_month). Use it as is. No day yet means the
+    // sale is not installed or active: nothing to pay, so no date is invented.
     if (sale.commission_expected_date) return sale.commission_expected_date.slice(0, 10);
     if (sale.commission_month_override) return `${sale.commission_month_override.slice(0, 7)}-01`;
-    // Only a sale the database has not dated yet: the Friday of its week.
-    const base = sale.activation_date ?? sale.sale_date;
-    return base ? weeklyPayoutDate(base) : null;
+    return null;
   }
   if (!sale.scheduled_install_date) return null;
   const installation = parseISO(sale.scheduled_install_date);

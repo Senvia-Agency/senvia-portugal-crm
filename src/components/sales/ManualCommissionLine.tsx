@@ -48,7 +48,7 @@ export function ManualCommissionLine({ formula, amount, weekly, payoutDate, chan
         </span>
         <Badge variant="outline" className="h-5 px-1.5 text-[10px] font-normal">
           {weekly
-            ? (payoutDate ? t('Semanal, paga a {{date}}', { date: format(new Date(`${payoutDate}T12:00:00`), 'EEEE dd/MM', { locale: dateLocale() }) }) : t('Semanal, fecha à sexta'))
+            ? (payoutDate ? t('Semanal, paga a {{date}}', { date: format(new Date(`${payoutDate}T12:00:00`), 'EEEE dd/MM', { locale: dateLocale() }) }) : t('Semanal, aguarda instalação'))
             : t('Mensal')}
         </Badge>
       </div>
