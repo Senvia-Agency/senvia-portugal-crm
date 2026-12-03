@@ -1,6 +1,8 @@
 import { usePersistedState } from "@/hooks/usePersistedState";
 import { commissionPortions } from '@/lib/commission-earnings';
-import { applicationMonthInRange } from '@/lib/chargeback-month';
+import { chargebackInPeriod } from '@/lib/chargeback-month';
+import { chargebackMatchesCommissionFilters } from '@/lib/commission-filters';
+import { useSaleTypeIds } from '@/hooks/useSaleTypeIds';
 import { telecomCommissionInPeriod } from '@/lib/telecom-finance';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -215,8 +217,13 @@ export default function Finance() {
   // Telecom: chargebacks are commission the operator takes back after a
   // cancellation post-install. Dismissed ones never happened.
   const { data: chargebacks = [] } = useSaleChargebacks();
+  const saleTypeIds = useSaleTypeIds();
+  // Same filters as the commissions: a chargeback follows its sale's operators,
+  // types and products (a manual one, with no sale, only shows unfiltered).
   const chargebacksInPeriod = isTelecom
-    ? chargebacks.filter((c) => c.status === 'reconciled' && applicationMonthInRange(c.application_month, dateRange))
+    ? chargebacks.filter((c) => c.status === 'reconciled'
+      && chargebackInPeriod(c, dateRange)
+      && chargebackMatchesCommissionFilters(c.reason === 'manual' ? null : c.sale, commissionFilters, saleTypeIds))
     : [];
   const chargebacksTotal = chargebacksInPeriod.reduce((sum, c) => sum + Number(c.amount || 0), 0);
   const myConfirmedTotal = myGrossConfirmedTotal - chargebacksInPeriod

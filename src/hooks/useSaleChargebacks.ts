@@ -19,11 +19,13 @@ export interface SaleChargeback {
   reason: string;
   status: ChargebackStatus;
   application_month: string | null;
+  /** The exact day it is deducted, when one was set (else the month counts). */
+  discount_date?: string | null;
   applied_at: string | null;
   created_at: string;
   updated_at: string;
   /** Joined for display. */
-  sale?: { code: string | null; sale_date: string | null; client_id: string | null; total_value: number | null; telecom_status: string | null } | null;
+  sale?: { code: string | null; sale_date: string | null; client_id: string | null; total_value: number | null; telecom_status: string | null; servicos_details?: unknown; servicos_produtos?: string[] | null } | null;
   beneficiary_name?: string | null;
   client?: { name: string } | null;
 }
@@ -50,7 +52,7 @@ export function useSaleChargebacks() {
     queryFn: async (): Promise<SaleChargeback[]> => {
       const { data, error } = await (supabase as any)
         .from('sale_chargebacks')
-        .select('*, sale:sales(code, sale_date, client_id, total_value, telecom_status)')
+        .select('*, sale:sales(code, sale_date, client_id, total_value, telecom_status, servicos_details, servicos_produtos)')
         .eq('organization_id', orgId)
         .order('created_at', { ascending: false });
       if (error) throw error;
@@ -93,15 +95,23 @@ export function useSaleChargebacks() {
   });
 }
 
+/** A real calendar day, yyyy-MM-dd. */
+export function isDiscountDate(value: string | undefined | null): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
 export function useUpdateChargebackStatus() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ id, status, manual, applicationMonth }: { id: string; status: ChargebackStatus; manual?: boolean; applicationMonth?: string }) => {
-      if (status === 'reconciled' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(applicationMonth ?? '')) {
-        throw new Error('Seleciona o mês em que o chargeback será descontado.');
+    mutationFn: async ({ id, status, manual, discountDate }: { id: string; status: ChargebackStatus; manual?: boolean; discountDate?: string }) => {
+      if (status === 'reconciled' && !isDiscountDate(discountDate)) {
+        throw new Error('Seleciona a data em que o chargeback será descontado.');
       }
-      const update = { status, application_month: status === 'reconciled' ? `${applicationMonth}-01` : null, applied_at: null };
+      const day = status === 'reconciled' ? discountDate ?? null : null;
+      const update = { status, discount_date: day, application_month: day ? `${day.slice(0, 7)}-01` : null, applied_at: null };
       if (manual) {
         const { error: manualError } = await bdsFinanceSupabase
           .from('bds_manual_chargebacks')
@@ -133,16 +143,19 @@ export function useCreateManualChargeback() {
   const { organization } = useAuth();
 
   return useMutation({
-    mutationFn: async ({ userId, amountText, clientId, clientName }: {
+    mutationFn: async ({ userId, amountText, clientId, clientName, discountDate }: {
       userId: string;
       amountText: string;
       clientId: string | null;
       clientName: string | null;
+      /** yyyy-MM-dd: registered already confirmed, discounted that day. Empty: stays to confirm. */
+      discountDate?: string;
     }) => {
       if (!organization?.id || !isBdsOrganization(organization.name)) throw new Error('Chargeback manual disponível apenas para a BDS.');
       const amount = parseChargebackAmount(amountText);
       if (!amount) throw new Error('Indica um valor superior a 0 €.');
       if (!userId) throw new Error('Seleciona o comercial.');
+      if (discountDate && !isDiscountDate(discountDate)) throw new Error('A data do desconto não é válida.');
       const { error } = await bdsFinanceSupabase
         .from('bds_manual_chargebacks')
         .insert({
@@ -152,16 +165,21 @@ export function useCreateManualChargeback() {
           user_id: userId,
           amount,
           reason: 'manual',
-          status: 'pending',
+          ...(discountDate
+            ? { status: 'reconciled' as const, discount_date: discountDate, application_month: `${discountDate.slice(0, 7)}-01` }
+            : { status: 'pending' as const }),
         });
       if (error) throw error;
+      return { confirmed: !!discountDate };
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['sale-chargebacks'] });
       queryClient.invalidateQueries({ queryKey: ['commercial-commissions'] });
       queryClient.invalidateQueries({ queryKey: ['team-commission-total'] });
       queryClient.invalidateQueries({ queryKey: ['finance-stats'] });
-      toast.success('Chargeback manual registado. Confirma-o e seleciona o mês de desconto.');
+      toast.success(result?.confirmed
+        ? 'Chargeback manual registado e confirmado na data de desconto.'
+        : 'Chargeback manual registado. Confirma-o e seleciona a data de desconto.');
     },
     onError: (error: Error) => toast.error(error.message || 'Não foi possível registar o chargeback.'),
   });

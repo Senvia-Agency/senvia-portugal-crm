@@ -110,6 +110,25 @@ export function saleMatchesCommissionFilters(
 }
 
 /**
+ * Whether a chargeback survives the filters. It follows its sale's operators,
+ * types and products; the seller is checked on the chargeback itself by the
+ * caller, and the sale state is not (a chargeback is always on a cancelled
+ * sale). A manual chargeback has no sale: it only shows while none of those
+ * sale filters is on.
+ */
+export function chargebackMatchesCommissionFilters(
+  sale: CommissionFilterableSale | null | undefined,
+  filters: CommissionFilters | undefined,
+  typeIdsOf?: SaleTypeIdsResolver,
+): boolean {
+  if (!filters) return true;
+  const saleFilters: CommissionFilters = { ...filters, userId: null, excludedStatuses: [] };
+  if (!hasCommissionFilters(saleFilters)) return true;
+  if (!sale) return false;
+  return saleMatchesCommissionFilters({ ...sale, telecom_status: null }, saleFilters, typeIdsOf);
+}
+
+/**
  * Builds the sale → type ids resolver from the catalog. A line's product is
  * found by name, preferring the entry under the line's own operator (the
  * same name can exist once per operator). A product with no types, or a

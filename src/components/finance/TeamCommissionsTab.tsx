@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { format, subMonths, startOfMonth } from 'date-fns';
+import { format, parseISO, subMonths, startOfMonth } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
 import type { CommissionFilters } from '@/lib/commission-filters';
 import { useLanguage, dateLocale } from '@/i18n';
@@ -25,7 +25,7 @@ import { useTeamFilter } from '@/hooks/useTeamFilter';
 import { TeamMemberFilter } from '@/components/dashboard/TeamMemberFilter';
 import { BankAccountSelect } from '@/components/finance/BankAccountSelect';
 import {
-  useCommercialCommissions, usePayCommercialCommissions, useMarkCommissionPaid, type CommercialCommission,
+  useCommercialCommissions, usePayCommercialCommissions, useMarkCommissionPaid, type CommercialCommission, type CommissionItem,
 } from '@/hooks/useCommercialCommissions';
 
 function generateMonthOptions() {
@@ -39,6 +39,21 @@ function generateMonthOptions() {
     });
   }
   return options;
+}
+
+/**
+ * When a commission is paid: a weekly product on its day (the Tuesday the
+ * database sets), a monthly one in its month, a chargeback on its deduction
+ * day or month.
+ */
+function payDateLabel(item: CommissionItem): string {
+  if (item.kind === 'chargeback') {
+    if (item.discountDate) return format(parseISO(item.discountDate), 'EEE, dd/MM/yyyy', { locale: dateLocale() });
+    return item.date ? format(parseISO(item.date), 'MMM yyyy', { locale: dateLocale() }) : '—';
+  }
+  if (!item.date) return '—';
+  if (item.weekly) return format(parseISO(item.date.slice(0, 10)), 'EEE, dd/MM/yyyy', { locale: dateLocale() });
+  return item.expectedMonth ? format(parseISO(item.date.slice(0, 10)), 'MMM yyyy', { locale: dateLocale() }) : format(new Date(item.date), 'dd/MM/yyyy');
 }
 
 export function TeamCommissionsTab({ financeOptions, search }: {
@@ -195,7 +210,10 @@ export function TeamCommissionsTab({ financeOptions, search }: {
                 </TableHeader>
                 <TableBody>
                   {filtered.map(entry => {
-                    const isPending = entry.totalPending > 0;
+                    // Commissions still to pay, whatever chargebacks are pending against them:
+                    // a net below zero used to read "Pago" and hide the Pagar button.
+                    const pendingCount = entry.items.filter(item => !item.paid && item.kind !== 'chargeback').length;
+                    const isPending = pendingCount > 0;
                     return (
                       <>
                         <TableRow
@@ -215,7 +233,9 @@ export function TeamCommissionsTab({ financeOptions, search }: {
                           <TableCell>
                             {isPending ? (
                               <Badge variant="outline" className="border-amber-500/30 bg-amber-500/20 text-amber-600 dark:text-amber-400">
-                                {t("{{value}} por pagar", { value: formatCurrency(entry.totalPending) })}
+                                {entry.totalPending > 0
+                                  ? t("{{value}} por pagar", { value: formatCurrency(entry.totalPending) })
+                                  : t("{{n}} por pagar", { n: pendingCount })}
                               </Badge>
                             ) : (
                               <Badge variant="outline" className="border-green-500/30 bg-green-500/20 text-green-600 dark:text-green-400">
@@ -244,6 +264,7 @@ export function TeamCommissionsTab({ financeOptions, search }: {
                                       <TableHead>{t("Tipo")}</TableHead>
                                       <TableHead>{t("Cliente / Venda")}</TableHead>
                                       <TableHead>{t("Data")}</TableHead>
+                                      <TableHead>{t("Data de pagamento")}</TableHead>
                                       <TableHead className="text-right">{t("Recebido / venda")}</TableHead>
                                       <TableHead className="text-right">{t("Comissão")}</TableHead>
                                       <TableHead>{t("Estado")}</TableHead>
@@ -276,10 +297,10 @@ export function TeamCommissionsTab({ financeOptions, search }: {
                                           {item.installDate ? (
                                             <>
                                               <span className="block">{t("Instalada {{date}}", { date: format(new Date(item.installDate), 'dd/MM/yyyy') })}</span>
-                                              {item.date && <span className="block text-[11px] text-muted-foreground">{t("Comissão de {{month}}", { month: format(new Date(item.date), 'MMM yyyy', { locale: dateLocale() }) })}</span>}
                                             </>
                                           ) : item.date ? format(new Date(item.date), item.expectedMonth || item.kind === 'chargeback' ? 'MMM yyyy' : 'dd MMM yyyy', { locale: dateLocale() }) : '—'}
                                         </TableCell>
+                                        <TableCell className="text-xs">{payDateLabel(item)}</TableCell>
                                         <TableCell className="text-right text-xs">
                                           {/* A proportional commission shows what the client paid this month out of the sale. */}
                                           {item.saleValue == null ? '—'
@@ -302,17 +323,20 @@ export function TeamCommissionsTab({ financeOptions, search }: {
                                               {item.kind === 'chargeback' ? (item.paid ? t('Aplicado') : t('Por aplicar')) : (item.paid ? t('Pago') : t('Por pagar'))}
                                             </Badge>
                                             {!item.paid && item.kind !== 'chargeback' && (
-                                              <button
+                                              <Button
                                                 type="button"
-                                                title={t("Marcar como paga")}
+                                                size="sm"
+                                                variant="outline"
+                                                aria-label={t("Marcar como paga a comissão de {{name}}", { name: item.label })}
                                                 disabled={markPaidMutation.isPending}
-                                                onClick={() => item.kind === 'organization'
-                                                  ? markPaidMutation.mutate({ kind: item.kind, id: item.id, sourceSaleIds: item.sourceSaleIds ?? [] })
-                                                  : markPaidMutation.mutate({ kind: item.kind, id: item.id })}
-                                                className="inline-flex h-5 w-5 items-center justify-center rounded text-green-600 hover:bg-green-500/20 disabled:opacity-40 dark:text-green-400"
+                                                onClick={() => {
+                                                  if (item.kind === 'organization') markPaidMutation.mutate({ kind: 'organization', id: item.id, sourceSaleIds: item.sourceSaleIds ?? [] });
+                                                  else if (item.kind !== 'chargeback') markPaidMutation.mutate({ kind: item.kind, id: item.id });
+                                                }}
+                                                className="h-7 gap-1 border-green-500/40 px-2 text-[11px] text-green-700 hover:bg-green-500/10 dark:text-green-300"
                                               >
-                                                <Check className="h-3 w-3" />
-                                              </button>
+                                                <Check className="h-3 w-3" />{t("Marcar paga")}
+                                              </Button>
                                             )}
                                           </div>
                                         </TableCell>
@@ -375,7 +399,7 @@ export function TeamCommissionsTab({ financeOptions, search }: {
                       <span className="block truncate text-sm">{item.label}</span>
                       <span className="block text-xs text-muted-foreground">
                         {item.kind === 'chargeback' ? t('Desconto obrigatório') : item.kind === 'recurring' ? t('Recorrente') : item.kind === 'organization' ? t('Organização') : t('Direta')}
-                        {item.installDate ? ` · ${t('instalada {{date}}', { date: format(new Date(item.installDate), 'dd/MM/yyyy') })}`
+                        {item.installDate ? ` · ${t('instalada {{date}}', { date: format(new Date(item.installDate), 'dd/MM/yyyy') })} · ${payDateLabel(item)}`
                           : item.date ? ` · ${format(new Date(item.date), item.expectedMonth || item.kind === 'chargeback' ? 'MMM yyyy' : 'dd MMM yyyy', { locale: dateLocale() })}` : ''}
                       </span>
                     </span>

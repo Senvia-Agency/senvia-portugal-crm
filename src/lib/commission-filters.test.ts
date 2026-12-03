@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildSaleTypeIds, DEFAULT_COMMISSION_FILTERS, hasCommissionFilters, saleMatchesCommissionFilters } from './commission-filters';
+import { buildSaleTypeIds, chargebackMatchesCommissionFilters, DEFAULT_COMMISSION_FILTERS, hasCommissionFilters, saleMatchesCommissionFilters } from './commission-filters';
 import type { CatalogProduct } from '@/types/proposals';
 
 describe('buildSaleTypeIds', () => {
@@ -40,5 +40,23 @@ describe('product filter', () => {
   });
   test('an older sale with only the product list is found too', () => {
     expect(saleMatchesCommissionFilters({ servicos_produtos: ['3P'] }, { ...DEFAULT_COMMISSION_FILTERS, products: ['3P'] })).toBe(true);
+  });
+});
+
+describe('chargebacks follow the product filter', () => {
+  const parceria = { telecom_status: 'cancelado', servicos_details: { 'Parceria Soluções diferentes': {} } };
+  const fibra = { telecom_status: 'cancelado', servicos_details: { '1P': {} } };
+  const picked = { ...DEFAULT_COMMISSION_FILTERS, products: ['Parceria Soluções diferentes'] };
+  test('only chargebacks of the picked product stay', () => {
+    expect(chargebackMatchesCommissionFilters(parceria, picked)).toBe(true);
+    expect(chargebackMatchesCommissionFilters(fibra, picked)).toBe(false);
+  });
+  test('a manual chargeback (no sale) is hidden by a product filter, shown without one', () => {
+    expect(chargebackMatchesCommissionFilters(null, picked)).toBe(false);
+    expect(chargebackMatchesCommissionFilters(null, DEFAULT_COMMISSION_FILTERS)).toBe(true);
+    expect(chargebackMatchesCommissionFilters(null, undefined)).toBe(true);
+  });
+  test('the sale state filter does not hide its chargeback (the sale is always cancelled)', () => {
+    expect(chargebackMatchesCommissionFilters(parceria, { ...picked, excludedStatuses: ['cancelado'] })).toBe(true);
   });
 });

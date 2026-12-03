@@ -7,14 +7,14 @@ import { startOfMonth, endOfMonth, startOfDay, endOfDay, parseISO, format } from
 import type { DateRange } from 'react-day-picker';
 import { toast } from 'sonner';
 import { tr } from '@/i18n';
-import { isTelecomCommissionEarned, telecomTeamCommission, TELECOM_EARNED_STATUSES, telecomCommissionDate, telecomCommissionInPeriod, telecomCommissionParts, telecomCommissionPartsInPeriod, telecomSaleProducts } from '@/lib/telecom-finance';
-import { buildSaleTypeIds, saleMatchesCommissionFilters, type CommissionFilters } from '@/lib/commission-filters';
+import { isTelecomCommissionEarned, telecomTeamCommission, TELECOM_EARNED_STATUSES, telecomCommissionDate, telecomCommissionInPeriod, telecomCommissionParts, telecomCommissionPartsInPeriod, telecomSaleProducts, isWeeklyCommissionSale } from '@/lib/telecom-finance';
+import { buildSaleTypeIds, chargebackMatchesCommissionFilters, saleMatchesCommissionFilters, type CommissionFilterableSale, type CommissionFilters } from '@/lib/commission-filters';
 import { useServicosProducts } from '@/hooks/useServicosProducts';
 import { extraCardPayoutFromSale } from '@/lib/telecom-card-breakdown';
 import { isBdsOrganization } from '@/lib/bds-finance';
 import { bdsFinanceSupabase } from '@/lib/bds-finance-client';
 import { aggregateBdsOrganizationCommissionItems } from '@/lib/bds-organization-commission';
-import { applicationMonthInRange } from '@/lib/chargeback-month';
+import { applicationMonthInRange, chargebackInPeriod } from '@/lib/chargeback-month';
 import { isSaleChargebackApplicable } from '@/lib/sale-chargeback';
 
 export interface CommissionItem {
@@ -32,6 +32,10 @@ export interface CommissionItem {
   installDate?: string | null;
   sourceSaleIds?: readonly string[];
   manualChargeback?: boolean;
+  /** Telecom weekly product: paid on a set day (commission_expected_date), not in a month. */
+  weekly?: boolean;
+  /** Chargeback: the exact day it is deducted, when one was set. */
+  discountDate?: string | null;
 }
 
 export interface CommercialCommission {
@@ -449,6 +453,7 @@ async function fetchCommercialCommissions(
         proportional: mi.proportional,
         expectedMonth: isTelecom,
         installDate: isTelecom ? s.scheduled_install_date ?? null : null,
+        weekly: isTelecom && isWeeklyCommissionSale(s),
       });
       e.total += share.amount;
       if (paid) e.totalPaid += share.amount;
@@ -508,23 +513,24 @@ async function fetchCommercialCommissions(
   if (isTelecom) {
     const [saleChargebacksResult, manualChargebacksResult] = await Promise.all([
       (supabase as any).from('sale_chargebacks')
-        .select('id, user_id, amount, application_month, applied_at, sale:sales(telecom_status)')
+        .select('*, sale:sales(telecom_status, servicos_details, servicos_produtos)')
         .eq('organization_id', organizationId).eq('status', 'reconciled'),
       isBdsOrganization(organizationName)
         ? bdsFinanceSupabase.from('bds_manual_chargebacks')
-          .select('id, user_id, amount, application_month, applied_at')
+          .select('*')
           .eq('organization_id', organizationId).eq('status', 'reconciled')
         : Promise.resolve({ data: [], error: null }),
     ]);
     if (saleChargebacksResult.error) throw saleChargebacksResult.error;
     if (manualChargebacksResult.error) throw manualChargebacksResult.error;
-    const addChargeback = (row: { id: string; user_id: string; amount: number; application_month: string | null; applied_at: string | null }, manual: boolean) => {
-      if (!applicationMonthInRange(row.application_month, period)) return;
+    const addChargeback = (row: { id: string; user_id: string; amount: number; application_month: string | null; applied_at: string | null; discount_date?: string | null; sale?: CommissionFilterableSale | null }, manual: boolean) => {
+      if (!chargebackInPeriod(row, period)) return;
       if (financeOptions?.commissionFilters?.userId && row.user_id !== financeOptions.commissionFilters.userId) return;
+      if (!chargebackMatchesCommissionFilters(manual ? null : row.sale, financeOptions?.commissionFilters, saleTypeIds)) return;
       const e = ensure(row.user_id);
       const amount = -Number(row.amount || 0);
       const paid = !!row.applied_at;
-      e.items.push({ kind: 'chargeback', id: row.id, label: tr('Chargeback'), date: row.application_month, amount, saleValue: null, paid, manualChargeback: manual });
+      e.items.push({ kind: 'chargeback', id: row.id, label: tr('Chargeback'), date: row.application_month, amount, saleValue: null, paid, manualChargeback: manual, discountDate: row.discount_date ?? null });
       e.total += amount;
       if (paid) e.totalPaid += amount;
       else e.totalPending += amount;
@@ -773,11 +779,11 @@ export function useTeamCommissionTotal(dateRange?: DateRange, commissionFilters?
       if (isTelecom) {
         const [saleChargebacksResult, manualChargebacksResult] = await Promise.all([
           (supabase as any).from('sale_chargebacks')
-            .select('amount, user_id, application_month, applied_at, sale:sales(telecom_status)')
+            .select('*, sale:sales(telecom_status, servicos_details, servicos_produtos)')
             .eq('organization_id', orgId).eq('status', 'reconciled'),
           isBdsOrganization(organization?.name)
             ? bdsFinanceSupabase.from('bds_manual_chargebacks')
-              .select('amount, user_id, application_month, applied_at')
+              .select('*')
               .eq('organization_id', orgId).eq('status', 'reconciled')
             : Promise.resolve({ data: [], error: null }),
         ]);
@@ -785,10 +791,11 @@ export function useTeamCommissionTotal(dateRange?: DateRange, commissionFilters?
         if (manualChargebacksResult.error) throw manualChargebacksResult.error;
         for (const chargeback of [
           ...(saleChargebacksResult.data || []).filter(isSaleChargebackApplicable),
-          ...(manualChargebacksResult.data || []),
-        ]) {
-          if (!applicationMonthInRange(chargeback.application_month, dateRange)) continue;
+          ...(manualChargebacksResult.data || []).map((row) => ({ ...row, sale: null, manual: true })),
+        ] as Array<{ amount: number; user_id: string; application_month: string | null; applied_at: string | null; discount_date?: string | null; sale?: CommissionFilterableSale | null; manual?: boolean }>) {
+          if (!chargebackInPeriod(chargeback, dateRange)) continue;
           if (commissionFilters?.userId && chargeback.user_id !== commissionFilters.userId) continue;
+          if (!chargebackMatchesCommissionFilters(chargeback.manual ? null : chargeback.sale, commissionFilters, saleTypeIds)) continue;
           const amount = Number(chargeback.amount || 0);
           total -= amount;
           if (chargeback.applied_at) paidTotal -= amount;

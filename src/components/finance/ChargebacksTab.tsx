@@ -53,7 +53,8 @@ export function ChargebacksTab() {
   const [amount, setAmount] = useState('');
   const [clientName, setClientName] = useState('');
   const [confirmTarget, setConfirmTarget] = useState<SaleChargeback | null>(null);
-  const [applicationMonth, setApplicationMonth] = useState('');
+  const [manualDiscountDate, setManualDiscountDate] = useState('');
+  const [discountDate, setDiscountDate] = useState('');
   const canCreateManual = isAdmin && isBdsOrganization(organization?.name);
 
   const totals = useMemo(() => {
@@ -145,17 +146,28 @@ export function ChargebacksTab() {
                         {t("Pode escrever um nome antigo que não esteja no CRM. O registo não cria um cliente.")}
                       </p>
                     </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="manual-chargeback-discount-date">{t("Data do desconto (opcional)")}</Label>
+                      <Input id="manual-chargeback-discount-date" type="date" value={manualDiscountDate}
+                        aria-describedby="manual-chargeback-discount-date-help"
+                        onChange={event => setManualDiscountDate(event.target.value)} />
+                      <p id="manual-chargeback-discount-date-help" className="text-xs text-muted-foreground">
+                        {manualDiscountDate
+                          ? t("Fica já confirmado e é descontado nas comissões desse dia.")
+                          : t("Sem data, fica por confirmar e escolhe a data depois.")}
+                      </p>
+                    </div>
                   </div>
                   <DialogFooter>
                     <Button type="button" disabled={createManual.isPending || !sellerId || !amount} onClick={() => {
                       const client = resolveManualChargebackClient(clientName, clients);
-                      createManual.mutate({ userId: sellerId, amountText: amount, ...client }, {
+                      createManual.mutate({ userId: sellerId, amountText: amount, ...client, discountDate: manualDiscountDate || undefined }, {
                         onSuccess: () => {
                           setManualOpen(false);
-                          setSellerId(''); setAmount(''); setClientName('');
+                          setSellerId(''); setAmount(''); setClientName(''); setManualDiscountDate('');
                         },
                       });
-                    }}>{t("Registar por confirmar")}</Button>
+                    }}>{manualDiscountDate ? t("Registar e confirmar") : t("Registar por confirmar")}</Button>
                   </DialogFooter>
                 </DialogContent>
               </Dialog>
@@ -180,7 +192,7 @@ export function ChargebacksTab() {
                     <TableHead>{t("Beneficiário")}</TableHead>
                     <TableHead className="text-right">{t("Valor")}</TableHead>
                     <TableHead>{t("Estado")}</TableHead>
-                    <TableHead>{t("Mês de desconto")}</TableHead>
+                    <TableHead>{t("Data do desconto")}</TableHead>
                     {isAdmin && <TableHead className="w-32" />}
                   </TableRow>
                 </TableHeader>
@@ -208,7 +220,9 @@ export function ChargebacksTab() {
                         </Badge>
                       </TableCell>
                       <TableCell className="text-sm">
-                        {cb.application_month ? format(parseISO(cb.application_month), 'MMMM yyyy', { locale: dateLocale() }) : '—'}
+                        {cb.discount_date
+                          ? format(parseISO(cb.discount_date), 'dd/MM/yyyy')
+                          : cb.application_month ? format(parseISO(cb.application_month), 'MMMM yyyy', { locale: dateLocale() }) : '—'}
                       </TableCell>
                       {isAdmin && (
                         <TableCell>
@@ -221,7 +235,7 @@ export function ChargebacksTab() {
                                   size="icon"
                                   className="h-7 w-7"
                                   title={t("Confirmar — a operadora cobrou mesmo")}
-                                  onClick={() => { setConfirmTarget(cb); setApplicationMonth(''); }}
+                                  onClick={() => { setConfirmTarget(cb); setDiscountDate(''); }}
                                 >
                                   <Check className="h-3.5 w-3.5 text-green-600 dark:text-green-400" />
                                 </Button>
@@ -263,17 +277,17 @@ export function ChargebacksTab() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("Confirmar chargeback")}</DialogTitle>
-            <DialogDescription>{t("Escolhe o mês da comissão em que este valor será descontado.")}</DialogDescription>
+            <DialogDescription>{t("Escolhe o dia em que este valor será descontado nas comissões.")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
-            <Label htmlFor="chargeback-application-month">{t("Mês de desconto")}</Label>
-            <Input id="chargeback-application-month" type="month" value={applicationMonth} onChange={(event) => setApplicationMonth(event.target.value)} />
+            <Label htmlFor="chargeback-discount-date">{t("Data do desconto")}</Label>
+            <Input id="chargeback-discount-date" type="date" value={discountDate} onChange={(event) => setDiscountDate(event.target.value)} />
           </div>
           <DialogFooter>
-            <Button type="button" disabled={!confirmTarget || !applicationMonth || updateStatus.isPending} onClick={() => {
+            <Button type="button" disabled={!confirmTarget || !discountDate || updateStatus.isPending} onClick={() => {
               if (!confirmTarget) return;
-              updateStatus.mutate({ id: confirmTarget.id, status: 'reconciled', manual: confirmTarget.reason === 'manual', applicationMonth }, {
-                onSuccess: () => { setConfirmTarget(null); setApplicationMonth(''); },
+              updateStatus.mutate({ id: confirmTarget.id, status: 'reconciled', manual: confirmTarget.reason === 'manual', discountDate }, {
+                onSuccess: () => { setConfirmTarget(null); setDiscountDate(''); },
               });
             }}>{t("Confirmar desconto")}</Button>
           </DialogFooter>
