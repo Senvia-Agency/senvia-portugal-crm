@@ -71,8 +71,17 @@ Todos com `ERRCODE 22023` e `HINT = 'manual_commission'`. A mensagem já vem em 
 
 Quando **todas** as linhas da venda são serviços `weekly`:
 - `commission_payment_month_offset = 0`;
-- `commission_expected_date` = sexta-feira da semana da venda, com base na data de ativação e, se não houver, na data da venda. Uma venda feita a uma sexta é paga nessa mesma sexta, e uma feita ao sábado na sexta seguinte.
+- **Regra desde 03/12/2026** (migração `20261203120000_weekly_tuesday_payout.sql`): a semana fecha à **sexta às 13h (Lisboa)** e a comissão é paga na **terça seguinte**. `commission_expected_date` é essa terça.
+  - Conta o momento em que a venda passou a instalada/ativa: `sales.installed_at` (novo, preenchido pelo banco quando `telecom_status` passa a `instalado` ou `ativo`, e limpo se sair desses estados).
+  - Se a data de ativação foi escrita à mão e é outro dia (ou não há `installed_at`), vale `activation_date`, contada como antes das 13h.
+  - Exemplos: instalada sexta 04/12 às 12:59 → terça 08/12; sexta às 13:00, sábado, ou segunda 07/12 → terça 15/12.
+  - Venda telecom ainda não instalada/ativa: `commission_expected_date = null` (sem data de pagamento).
+  - Transição: o que não estava pago em 03/12 nunca fica antes de **terça 08/12/2026**. O que já estava pago antes de 03/12 mantém a data antiga.
 - `commission_month_override` continua a mandar, se alguém o definir.
+
+### 5.1 Chargeback manual: dia de desconto
+
+`bds_manual_chargebacks.deduction_date` (date, opcional): dia em que o chargeback é descontado ao comercial. Quando preenchido, o banco põe `application_month` no mês desse dia, então as listas por mês continuam a funcionar. A tela grava `deduction_date` no insert/update normal da tabela (mesmas permissões de hoje).
 
 As vendas sem serviço semanal continuam exatamente como hoje.
 
