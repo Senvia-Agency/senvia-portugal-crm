@@ -67,6 +67,7 @@ import { useServicosProducts } from '@/hooks/useServicosProducts';
 import { ServicosSection } from '@/components/proposals/ServicosSection';
 import { EMPTY_MANUAL_COMMISSION_STATE, manualCommissionBlock, type ManualCommissionState } from '@/lib/manual-commission';
 import { manualCommissionErrorMessage } from '@/lib/manual-commission';
+import { ManualCommissionCorrectDialog } from '@/components/sales/ManualCommissionCorrectDialog';
 import { SellerSelect } from '@/components/sales/SellerSelect';
 import { DocumentsCheckboxField, ContractSignedCheckboxField } from '@/components/shared/DocumentsCheckboxField';
 import { useCommissionMatrix, getVolumeTier } from "@/hooks/useCommissionMatrix";
@@ -166,6 +167,9 @@ export function EditSaleModal({
   const [kwp, setKwp] = useState<string>("");
   const [servicosProdutos, setServicosProdutos] = useState<string[]>([]);
   const [servicosDetails, setServicosDetails] = useState<ServicosDetails>({});
+  // "Corrigir conta" opened from here: the product whose manual sum is being corrected.
+  const [correctingProduct, setCorrectingProduct] = useState<string | null>(null);
+  useEffect(() => { setCorrectingProduct(null); }, [open, sale?.id]);
 
   // Manual total value (for sales without items)
   const [manualTotalValue, setManualTotalValue] = useState<string>("");
@@ -980,6 +984,7 @@ export function EditSaleModal({
                           onSellerCommissionChange={setSellerCommissionTotal}
                         onManualCommissionStateChange={setManualCommissionState}
                         lockedManualProducts={Object.entries(sale?.servicos_details ?? {}).filter(([, d]) => !!d?.manual_commission_formula?.length).map(([name]) => name)}
+                        onCorrectManualCommission={setCorrectingProduct}
                         attempted={manualAttempted}
                           configs={SERVICOS_PRODUCT_CONFIGS}
                           onToggleProduct={(name) => {
@@ -1561,6 +1566,24 @@ export function EditSaleModal({
             </div>
           </div>
         </form>
+        {/* Inside this dialog's content, outside the form: the edit is non-modal and
+            closes when focus leaves its React tree (see dialog-nested.test.tsx). The
+            correction is saved at once with its reason; the edit keeps what was typed. */}
+        {correctingProduct && sale && (
+          <ManualCommissionCorrectDialog
+            open
+            onOpenChange={(o) => { if (!o) setCorrectingProduct(null); }}
+            saleId={sale.id}
+            product={correctingProduct}
+            formula={servicosDetails[correctingProduct]?.manual_commission_formula}
+            template={catalog?.find((c) => c.name === correctingProduct)?.manual_commission_template}
+            currentAmount={Number(servicosDetails[correctingProduct]?.comissao ?? 0)}
+            onSaved={(formula, amount) => setServicosDetails((prev) => ({
+              ...prev,
+              [correctingProduct]: { ...prev[correctingProduct], manual_commission_formula: formula, comissao: amount },
+            }))}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );

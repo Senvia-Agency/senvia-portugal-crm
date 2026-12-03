@@ -30,7 +30,7 @@ const REASON_MAX = 500;
  * mandatory reason. update_sale_manual_commission recomputes the value,
  * updates the sale and its splits, and logs the change with the reason.
  */
-export function ManualCommissionCorrectDialog({ open, onOpenChange, saleId, product, formula, template, currentAmount }: {
+export function ManualCommissionCorrectDialog({ open, onOpenChange, saleId, product, formula, template, currentAmount, onSaved }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly saleId: string;
@@ -38,6 +38,8 @@ export function ManualCommissionCorrectDialog({ open, onOpenChange, saleId, prod
   readonly formula: FormulaToken[] | null | undefined;
   readonly template: FormulaToken[] | null | undefined;
   readonly currentAmount: number;
+  /** After the database saved it: the screen that opened this shows the new sum at once. */
+  readonly onSaved?: (formula: FormulaToken[], amount: number) => void;
 }) {
   const { t } = useLanguage();
   const queryClient = useQueryClient();
@@ -66,10 +68,11 @@ export function ManualCommissionCorrectDialog({ open, onOpenChange, saleId, prod
     try {
       // Not in the generated types until the migration is applied.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { error } = await (supabase as any).rpc('update_sale_manual_commission', {
+      const { data: saved, error } = await (supabase as any).rpc('update_sale_manual_commission', {
         p_sale_id: saleId, p_product: product, p_formula: next, p_reason: trimmed,
       });
       if (error) throw error;
+      onSaved?.(next, saved == null ? (result.amount ?? 0) : Number(saved));
       invalidateSaleFinance(queryClient);
       await queryClient.invalidateQueries({ queryKey: ['sales'] });
       toast.success(t('Comissão corrigida. A alteração ficou no histórico.'));

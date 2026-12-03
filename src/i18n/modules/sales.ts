@@ -1099,6 +1099,7 @@ export const ptBR: Record<string, string> = {
   "O que o vendedor vai receber por esta venda.": "O que o vendedor vai receber por esta venda.",
   "Corrigir o valor da comissão": "Corrigir o valor da comissão",
   "Lançar o valor da comissão": "Lançar o valor da comissão",
+  "Fica no histórico, com o motivo.": "Fica no histórico, com o motivo.",
 };
 
 export const en: Record<string, string> = {
@@ -2201,4 +2202,5 @@ export const en: Record<string, string> = {
   "O que o vendedor vai receber por esta venda.": "What the seller will receive for this sale.",
   "Corrigir o valor da comissão": "Correct the commission amount",
   "Lançar o valor da comissão": "Enter the commission amount",
+  "Fica no histórico, com o motivo.": "It stays in the history, with the reason.",
 };

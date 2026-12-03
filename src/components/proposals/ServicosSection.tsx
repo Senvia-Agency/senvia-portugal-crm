@@ -3,7 +3,7 @@
  * Supports both legacy (fields-based) and new catalog format.
  */
 import { useEffect, useState } from 'react';
-import { Radio, Wrench, X, Package, Tags } from 'lucide-react';
+import { PenLine, Radio, Wrench, X, Package, Tags } from 'lucide-react';
 import { useProductTypes } from '@/hooks/useProductTypes';
 import { Toggle } from '@/components/ui/toggle';
 import { Label } from '@/components/ui/label';
@@ -89,6 +89,8 @@ interface ServicosSectionProps {
   onManualCommissionStateChange?: (state: ManualCommissionState) => void;
   /** Manual sums already entered on a saved sale: corrected only from the sale, with a reason. */
   lockedManualProducts?: readonly string[];
+  /** Opens "Corrigir conta" (with a reason, kept in the history) without leaving this screen. */
+  onCorrectManualCommission?: (product: string) => void;
   isAutoCalculated?: (product: string) => boolean;
   totalKwp?: number;
   totalComissao?: number;
@@ -112,6 +114,7 @@ export function ServicosSection({
   onSellerCommissionChange,
   onManualCommissionStateChange,
   lockedManualProducts,
+  onCorrectManualCommission,
   isAutoCalculated,
   totalKwp,
   totalComissao,
@@ -152,6 +155,7 @@ export function ServicosSection({
           onSellerCommissionChange={onSellerCommissionChange}
           onManualCommissionStateChange={onManualCommissionStateChange}
           lockedManualProducts={lockedManualProducts}
+          onCorrectManualCommission={onCorrectManualCommission}
           attempted={attempted}
         />
       ) : (
@@ -184,6 +188,7 @@ function CatalogProducts({
   onSellerCommissionChange,
   onManualCommissionStateChange,
   lockedManualProducts = [],
+  onCorrectManualCommission,
   attempted,
 }: {
   catalog: CatalogProduct[];
@@ -198,6 +203,7 @@ function CatalogProducts({
   onSellerCommissionChange?: (total: number) => void;
   onManualCommissionStateChange?: (state: ManualCommissionState) => void;
   lockedManualProducts?: readonly string[];
+  onCorrectManualCommission?: (product: string) => void;
   attempted?: boolean;
 }) {
   const { t } = useLanguage();
@@ -645,7 +651,16 @@ function CatalogProducts({
                         {(detail.manual_commission_formula?.length ?? 0) > 1 && <span className="text-muted-foreground">{formulaToText(draftFromSale(detail.manual_commission_formula, null), intlLocale())} = </span>}
                         <span className="font-semibold text-foreground">{(detail.comissao ?? 0).toLocaleString(intlLocale(), { style: 'currency', currency: 'EUR' })}</span>
                       </p>
-                      <p className="text-[11px] text-muted-foreground">{t("Para mudar esta conta, abra a venda e use «Corrigir conta». Assim fica o motivo no histórico.")}</p>
+                      {onCorrectManualCommission ? (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => onCorrectManualCommission(productName)}>
+                            <PenLine className="mr-1.5 h-3.5 w-3.5" />{t("Corrigir conta")}
+                          </Button>
+                          <span className="text-[11px] text-muted-foreground">{t("Fica no histórico, com o motivo.")}</span>
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-muted-foreground">{t("Para mudar esta conta, abra a venda e use «Corrigir conta». Assim fica o motivo no histórico.")}</p>
+                      )}
                     </div>
                   ) : (
                   <ManualCommissionEditor
