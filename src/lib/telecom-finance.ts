@@ -60,10 +60,14 @@ export function telecomCommissionInPeriod(sale: CommissionTiming, range?: DateRa
   const date = telecomCommissionDate(sale);
   if (!date) return false;
   const value = parseISO(date);
-  if (!range?.from) return value <= endOfDay(today);
-  // A weekly commission has a real day (a Friday): compare by day, so a
-  // week picked in the calendar finds exactly its own Friday.
-  if (isWeeklyCommissionSale(sale)) {
+  const weekly = isWeeklyCommissionSale(sale);
+  // Without a period, monthly commissions deferred to a future month (Digi
+  // M+2) stay out until due. A weekly one is paid within days (next Tuesday):
+  // it is already owed, so it always shows, also before its payout day.
+  if (!range?.from) return weekly || value <= endOfDay(today);
+  // A weekly commission has a real day (its Tuesday): compare by day, so a
+  // week picked in the calendar finds exactly its own payout day.
+  if (weekly) {
     return value >= startOfDay(range.from) && (!range.to || value <= endOfDay(range.to));
   }
   return value >= startOfMonth(range.from) && (!range.to || value <= startOfMonth(range.to));

@@ -41,3 +41,24 @@ describe('Telecom installation timing',()=>{
   assert.deepEqual(telecomSaleProducts({servicos_produtos:null}),[]);
  });
 });
+
+describe('Weekly commission not yet paid (BDS 0069, payout Tuesday 08/12)', () => {
+  const today = new Date(2026, 11, 3, 13, 0);
+  const weekly = {
+    activation_date: '2026-11-27', sale_date: '2026-11-20', scheduled_install_date: '2026-11-27T00:00:00',
+    commission_expected_date: '2026-12-08', comissao: 247.18, org_commission: 0,
+    servicos_produtos: ['Parceria Soluções diferentes'],
+    servicos_details: { 'Parceria Soluções diferentes': { commission_payout: 'weekly', comissao: 247.18 } },
+  };
+  test('shows in "Todo o histórico" before its payout day', () => {
+    assert.equal(telecomCommissionInPeriod(weekly, undefined, today), true);
+    assert.equal(telecomCommissionPartsInPeriod(weekly, undefined).reduce((s, p) => s + p.seller, 0) > 0, true);
+  });
+  test('shows in the week or month of its Tuesday, not in November', () => {
+    assert.equal(telecomCommissionInPeriod(weekly, { from: new Date(2026, 11, 1), to: new Date(2026, 11, 31) }, today), true);
+    assert.equal(telecomCommissionInPeriod(weekly, { from: new Date(2026, 10, 1), to: new Date(2026, 10, 30) }, today), false);
+  });
+  test('a monthly commission deferred to a future month still waits until due', () => {
+    assert.equal(telecomCommissionInPeriod({ ...sale, scheduled_install_date: '2026-12-02T10:00:00' }, undefined, today), false);
+  });
+});
