@@ -16,6 +16,8 @@ import { PENDING_ORG_STORAGE_KEY } from '@/components/auth/CompleteOrganizationS
 import senviaLogo from "@/assets/senvia-logo.png";
 import { hardGo } from '@/lib/nav';
 import { useLanguage } from '@/i18n';
+import { authErrorKind, linkErrorFromUrl } from '@/lib/auth-email-link';
+import { ResendConfirmation } from '@/components/auth/ResendConfirmation';
 
 const loginSchema = z.object({
   email: z.string().email('Email inválido'),
@@ -57,6 +59,10 @@ export default function Login() {
   const { toast } = useToast();
   const { t } = useLanguage();
   const [isLoading, setIsLoading] = useState(false);
+  // Email da conta que tentou entrar sem ter o email confirmado (mostra o reenvio).
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
+  // Link do email aberto depois de expirar ou já usado (o Supabase devolve o erro no endereço).
+  const [linkError] = useState(() => linkErrorFromUrl(window.location.hash, window.location.search));
   
   // Tab state - default to signup if query param is set
   const defaultTab = searchParams.get('tab') === 'signup' ? 'signup' : 'login';
@@ -210,6 +216,11 @@ export default function Login() {
       // everyone else is signed out again and gets the error.
       if (codeRejected) {
         const { error: preAuthError } = await signIn(loginEmail, loginPassword);
+        if (preAuthError && authErrorKind(preAuthError) === 'email_not_confirmed') {
+          setUnconfirmedEmail(email);
+          setIsLoading(false);
+          return;
+        }
         if (preAuthError) {
           toast({
             title: t('Dados inválidos'),
@@ -248,6 +259,12 @@ export default function Login() {
 
       // 2. Now we can safely authenticate - membership is confirmed
       const { error: authError } = await signIn(loginEmail, loginPassword);
+
+      if (authError && authErrorKind(authError) === 'email_not_confirmed') {
+        setUnconfirmedEmail(email);
+        setIsLoading(false);
+        return;
+      }
 
       if (authError) {
         toast({
@@ -566,6 +583,12 @@ export default function Login() {
               {/* Login Tab */}
               <TabsContent value="login">
                 <form onSubmit={handleLogin} className="space-y-4 mt-4">
+                  {linkError && !unconfirmedEmail && (
+                    <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-slate-200" role="status">
+                      {t('O link do email expirou ou já foi usado. Entre com o seu email e palavra-passe: se o email ainda não estiver confirmado, pode pedir um novo link aqui.')}
+                    </div>
+                  )}
+                  {unconfirmedEmail && <ResendConfirmation initialEmail={unconfirmedEmail} />}
                   <div className="space-y-2">
                     <Label htmlFor="login-company-code" className="text-slate-300">{t("Código da Empresa")}</Label>
                     <Input
@@ -623,7 +646,9 @@ export default function Login() {
                           if (error) {
                             toast({
                               title: t('Erro'),
-                              description: error.message,
+                              description: authErrorKind(error) === 'rate_limited'
+                                ? t('Já pedimos um email há pouco. Aguarde um minuto e tente de novo.')
+                                : error.message,
                               variant: 'destructive',
                             });
                           } else {

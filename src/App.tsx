@@ -62,6 +62,7 @@ const VerifyLead = lazy(() => import("./pages/VerifyLead"));
 const Pricing = lazy(() => import("./pages/Pricing"));
 const InviteRegister = lazy(() => import("./pages/InviteRegister"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
+const AuthConfirm = lazy(() => import("./pages/AuthConfirm"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const DataDeletion = lazy(() => import("./pages/DataDeletion"));
 const Terms = lazy(() => import("./pages/Terms"));
@@ -113,6 +114,8 @@ const App = ({ Router = BrowserRouter }: { Router?: React.ComponentType<{ future
                 <Route path="/" element={<Login />} />
                 <Route path="/login" element={<Navigate to="/" replace />} />
                 <Route path="/reset-password" element={<ResetPassword />} />
+                {/* Destino dos emails de conta: só confirma ao carregar no botão (3/12/2026). */}
+                <Route path="/auth/confirmar" element={<AuthConfirm />} />
                 <Route path="/f/:slug" element={<PublicLeadForm />} />
                 <Route path="/f/:slug/:formSlug" element={<PublicLeadForm />} />
                 <Route path="/c/:slug" element={<ConversationalLeadForm />} />
